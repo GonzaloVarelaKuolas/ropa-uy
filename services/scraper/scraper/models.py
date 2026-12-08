@@ -33,4 +33,5 @@ class Product:
     vendor: str | None = None
     product_type: str | None = None
     tags: list[str] = field(default_factory=list)
+    audience: str = "unknown"  # men | women | unisex | kids | unknown (see audience.py)
     raw: dict = field(default_factory=dict)

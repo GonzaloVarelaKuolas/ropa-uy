@@ -1,8 +1,75 @@
+# The stores ropa-uy reads.
+#   platform:     which reader to use (only shopify for now)
+#   currency:     Shopify's products.json doesn't say, so it's set here
+#   audience:     men     -> everything is menswear
+#                 unisex  -> everything is unisex
+#                 mixed   -> sells to everyone; each product is classified by its
+#                            own words (hombre, mujer, kids...) and only men's and
+#                            unisex products are shown on the site
+#   collections:  optional; read only these collections instead of the whole
+#                 catalog (useful when a mixed store doesn't label gender)
+#   styles:       optional; styles the whole store fits, used by the website's
+#                 "Estilo" filter on top of the per-product keywords
+# Checked 2026-12-08: all of these publish /products.json and allow it in robots.txt.
+
 stores:
   - slug: kaboa
     name: Kaboa
     url: https://www.kaboa.com.uy
     platform: shopify
-    currency: UYU          # Shopify's products.json does not include currency
-    audience: unisex       # men | unisex | mixed
-    collections: []        # for mixed stores: scrape only these collections
+    currency: UYU
+    audience: unisex
+    styles: [urbano]
+
+  - slug: vernal
+    name: Vernal
+    url: https://vernalclub.com
+    platform: shopify
+    currency: UYU
+    audience: unisex
+    styles: [urbano]
+
+  - slug: duxon
+    name: Duxon
+    url: https://duxon.uy
+    platform: shopify
+    currency: UYU
+    audience: men
+
+  - slug: sativa
+    name: Sativa Jeans
+    url: https://sativajeans.com
+    platform: shopify
+    currency: UYU
+    audience: mixed
+    collections: [hombres]     # the store doesn't tag gender, but has a men's collection
+
+  - slug: malibu
+    name: Malibu
+    url: https://malibuuruguay.com
+    platform: shopify
+    currency: UYU
+    audience: mixed
+
+  - slug: polonio
+    name: Polonio
+    url: https://thepolonio.com.uy
+    platform: shopify
+    currency: UYU
+    audience: mixed
+    styles: [playa]
+
+  - slug: sosi
+    name: Sosi
+    url: https://sosi.com.uy
+    platform: shopify
+    currency: UYU
+    audience: mixed
+
+  - slug: columbia
+    name: Columbia Uruguay
+    url: https://www.columbia.com.uy
+    platform: shopify
+    currency: UYU
+    audience: mixed
+    styles: [outdoor]

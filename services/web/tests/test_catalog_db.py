@@ -107,3 +107,62 @@ def test_on_sale_filter(conn):
     assert titles(conn, on_sale=True) == ["Buzo Retro"]
     product = catalog.get_product(conn, catalog.search(conn, Filters(on_sale=True)).items[0]["id"])
     assert product["was_price"] == 3336 and product["discount"] == 50
+
+
+def test_women_and_kids_products_are_hidden(conn):
+    conn.execute("UPDATE products SET audience = 'women' WHERE title = 'Remera Anime'")
+    conn.execute("UPDATE products SET audience = 'kids' WHERE title = 'Buzo Industrial'")
+    conn.execute("UPDATE products SET audience = 'unknown' WHERE title = 'Pantalón Barrel'")
+    conn.execute("UPDATE products SET audience = 'men' WHERE title = 'Buzo Retro'")
+    conn.commit()
+    shown = titles(conn)
+    assert "Remera Anime" not in shown and "Buzo Industrial" not in shown and "Pantalón Barrel" not in shown
+    assert "Buzo Retro" in shown and "Remera Oversize Negra" in shown  # men, and NULL (old rows)
+    assert all(s["total"] < 5 for s in catalog.store_stats(conn) if s["slug"] == "kaboa")
+
+
+def test_style_matches_keywords_or_the_stores_declared_styles(conn):
+    assert titles(conn, style="urbano") == ["Remera Oversize Negra"]            # keyword "oversize"
+    with_store = catalog.search(conn, Filters(style="urbano"), {"urbano": ["ramon"]}).items
+    assert sorted(p["title"] for p in with_store) == [
+        "Canguro Gamer 100%", "Remera Anime", "Remera Oversize Negra",
+    ]
+
+
+def test_price_history(conn):
+    product_id = catalog.search(conn, Filters(q="Buzo Retro")).items[0]["id"]
+    history = catalog.price_history(conn, product_id)
+    assert [p["price"] for p in history.points] == [1668]          # inserted once by the fixture
+    conn.execute("UPDATE products SET price = 1200 WHERE id = %s", (product_id,))
+    conn.commit()
+    history = catalog.price_history(conn, product_id)
+    assert [p["price"] for p in history.points] == [1668, 1200]
+    assert history.lowest_30d == 1200
+
+
+def test_a_stores_first_import_is_not_marked_new(conn):
+    # A store added yesterday: everything was "first seen" in its first run, so nothing is new.
+    conn.execute(
+        "INSERT INTO products (store_slug, external_id, title, url, price, currency, in_stock, raw, "
+        "first_seen_at, last_seen_at) VALUES "
+        "('nueva', 'a', 'Buzo Nuevo A', 'https://n.uy/a', 100, 'UYU', true, '{}', now() - interval '1 day', now()),"
+        "('nueva', 'b', 'Buzo Nuevo B', 'https://n.uy/b', 100, 'UYU', true, '{}', now() - interval '1 day', now())"
+    )
+    conn.commit()
+    by_title = {p["title"]: p for p in catalog.search(conn, Filters()).items}
+    assert by_title["Buzo Nuevo A"]["is_new"] is False
+    assert by_title["Buzo Retro"]["is_new"] is True   # kaboa has older products: this one arrived later
+
+
+def test_newest_mixes_stores_within_a_day(conn):
+    rows = []
+    for store in ("aaa", "bbb"):
+        for n in range(6):
+            rows.append(f"('{store}', '{n}', 'Remera {store} {n}', 'https://x.uy/{n}', 100, 'UYU', true, '{{}}', now(), now())")
+    conn.execute(
+        "INSERT INTO products (store_slug, external_id, title, url, price, currency, in_stock, raw, "
+        "first_seen_at, last_seen_at) VALUES " + ",".join(rows)
+    )
+    conn.commit()
+    first_six = [p["store_slug"] for p in catalog.search(conn, Filters()).items[:6]]
+    assert len(set(first_six)) == 2

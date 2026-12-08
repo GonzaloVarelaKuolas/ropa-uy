@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_card.html" import card %}
-{% block title %}{% if f.q %}“{{ f.q }}” · {% elif f.cat %}{{ categories[f.cat].label }} · {% endif %}ropa-uy · Ropa de hombre de Uruguay{% endblock %}
+{% block title %}{% if f.q %}“{{ f.q }}” · {% elif f.cat %}{{ categories[f.cat].label }} · {% elif f.style %}{{ styles[f.style].label }} · {% endif %}ropa-uy · Ropa de hombre de Uruguay{% endblock %}
 
 {% block content %}
 {% if not f.is_filtered and page.page == 1 and not catalog_empty %}
@@ -21,12 +21,20 @@
   {% endfor %}
 </nav>
 
+<nav class="styles" aria-label="Estilos">
+  <span class="styles-label">Estilo</span>
+  {% for slug, s in styles.items() %}
+  <a href="{{ link(f, style='' if f.style == slug else slug) }}"{% if f.style == slug %} aria-current="true"{% endif %}>{{ s.label }}</a>
+  {% endfor %}
+</nav>
+
 <input type="checkbox" id="filtros-abiertos" class="sr filters-toggle">
 <div class="layout">
   <aside class="filters" aria-label="Filtros">
     <form id="filtros" action="/" method="get">
       {% if f.q %}<input type="hidden" name="q" value="{{ f.q }}">{% endif %}
       {% if f.cat %}<input type="hidden" name="cat" value="{{ f.cat }}">{% endif %}
+      {% if f.style %}<input type="hidden" name="estilo" value="{{ f.style }}">{% endif %}
 
       <label class="switch">
         <input type="checkbox" name="stock" value="1"{% if f.in_stock %} checked{% endif %}>
@@ -99,6 +107,7 @@
     <ul class="chips" aria-label="Filtros activos">
       {% if f.q %}<li><a href="{{ link(f, q='') }}" title="Quitar">“{{ f.q }}” <b>×</b></a></li>{% endif %}
       {% if f.cat %}<li><a href="{{ link(f, cat='') }}" title="Quitar">{{ categories[f.cat].label }} <b>×</b></a></li>{% endif %}
+      {% if f.style %}<li><a href="{{ link(f, style='') }}" title="Quitar">Estilo {{ styles[f.style].label | lower }} <b>×</b></a></li>{% endif %}
       {% for s in f.stores %}<li><a href="{{ link(f.without('stores', s)) }}" title="Quitar">{{ store_name(s) }} <b>×</b></a></li>{% endfor %}
       {% for s in f.sizes %}<li><a href="{{ link(f.without('sizes', s)) }}" title="Quitar">Talle {{ s }} <b>×</b></a></li>{% endfor %}
       {% if f.min_price or f.max_price %}<li><a href="{{ link(f, min_price=None, max_price=None) }}" title="Quitar">{% if f.min_price and f.max_price %}$ {{ f.min_price }} – $ {{ f.max_price }}{% elif f.min_price %}Desde $ {{ f.min_price }}{% else %}Hasta $ {{ f.max_price }}{% endif %} <b>×</b></a></li>{% endif %}

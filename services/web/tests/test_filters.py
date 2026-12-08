@@ -91,3 +91,10 @@ def test_on_sale_round_trips():
     assert f.on_sale and f.is_filtered
     assert f.to_query() == "oferta=1"
     assert not parse("oferta=si").on_sale
+
+
+def test_style_round_trips_and_rejects_unknown():
+    f = parse("estilo=urbano")
+    assert f.style == "urbano" and f.is_filtered
+    assert f.to_query() == "estilo=urbano"
+    assert parse("estilo=nope").style == ""
