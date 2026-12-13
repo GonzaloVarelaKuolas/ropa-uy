@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from web import catalog
-from web.catalog import CATEGORIES, SORTS, Filters
+from web.catalog import CATEGORIES, SORTS, STYLES, Filters
 
 HERE = Path(__file__).parent
 REPO_URL = "https://github.com/GonzaloVarelaKuolas/ropa-uy"
@@ -30,7 +30,7 @@ class DatabaseUnavailable(Exception):
 
 
 def load_store_info(stores_file: str | None) -> dict[str, dict]:
-    """Store names and home pages from the scraper's stores.yaml. Optional."""
+    """Store names, home pages and declared styles from the scraper's stores.yaml. Optional."""
     if not stores_file:
         return {}
     try:
@@ -38,7 +38,11 @@ def load_store_info(stores_file: str | None) -> dict[str, dict]:
     except (OSError, yaml.YAMLError):
         return {}
     return {
-        str(s["slug"]): {"name": str(s.get("name") or s["slug"]), "url": str(s.get("url") or "")}
+        str(s["slug"]): {
+            "name": str(s.get("name") or s["slug"]),
+            "url": str(s.get("url") or ""),
+            "styles": [str(x) for x in s.get("styles") or []],
+        }
         for s in data.get("stores") or []
         if isinstance(s, dict) and s.get("slug")
     }
@@ -79,12 +83,15 @@ def create_app(database_url: str | None, stores_file: str | None) -> FastAPI:
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     stores = load_store_info(stores_file)
+    style_stores = {
+        style: [slug for slug, info in stores.items() if style in info["styles"]] for style in STYLES
+    }
 
     def store_name(slug: str) -> str:
         return stores.get(slug, {}).get("name") or slug.replace("-", " ").title()
 
     templates.env.globals.update(
-        categories=CATEGORIES, sorts=SORTS, store_name=store_name, repo_url=REPO_URL, link=link,
+        categories=CATEGORIES, styles=STYLES, sorts=SORTS, store_name=store_name, repo_url=REPO_URL, link=link,
         static_version=str(int((HERE / "static" / "style.css").stat().st_mtime)),
     )
     templates.env.filters.update(
@@ -109,7 +116,7 @@ def create_app(database_url: str | None, stores_file: str | None) -> FastAPI:
     def home(request: Request, conn=Depends(get_conn)):
         filters = Filters.from_query(request.query_params)
         try:
-            page = catalog.search(conn, filters)
+            page = catalog.search(conn, filters, style_stores)
             store_stats = catalog.store_stats(conn)
             sizes = catalog.size_options(conn)
         except psycopg.errors.UndefinedTable:  # the scraper has never run
@@ -126,11 +133,12 @@ def create_app(database_url: str | None, stores_file: str | None) -> FastAPI:
         try:
             item = catalog.get_product(conn, product_id) if product_id < 2**62 else None
             more = catalog.related(conn, item) if item else []
+            history = catalog.price_history(conn, product_id) if item else None
         except psycopg.errors.UndefinedTable:
-            item, more = None, []
+            item, more, history = None, [], None
         if item is None:
             raise HTTPException(status_code=404)
-        return render(request, "product.html", p=item, more=more)
+        return render(request, "product.html", p=item, more=more, history=history)
 
     @app.get("/tiendas", response_class=HTMLResponse)
     def store_list(request: Request, conn=Depends(get_conn)):

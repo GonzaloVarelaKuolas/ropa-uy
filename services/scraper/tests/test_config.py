@@ -74,9 +74,10 @@ def test_rejects_http_url(tmp_path):
         load_stores(write(tmp_path, store_yaml(url="http://kaboa.com.uy")), PLATFORMS)
 
 
-def test_mixed_requires_collections(tmp_path):
-    with pytest.raises(ConfigError, match="collections"):
-        load_stores(write(tmp_path, store_yaml(audience="mixed")), PLATFORMS)
+def test_mixed_without_collections_is_allowed(tmp_path):
+    # Each product is classified by its own words instead (scraper.audience).
+    stores = load_stores(write(tmp_path, store_yaml(audience="mixed")), PLATFORMS)
+    assert stores[0].audience == "mixed" and stores[0].collections == ()
 
 
 def test_mixed_with_collections_is_valid(tmp_path):

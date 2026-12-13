@@ -52,7 +52,8 @@ def client(conn, tmp_path):
 
     stores = tmp_path / "stores.yaml"
     stores.write_text(
-        "stores:\n  - slug: kaboa\n    name: Kaboa\n    url: https://www.kaboa.com.uy\n    platform: shopify\n",
+        "stores:\n  - slug: kaboa\n    name: Kaboa\n    url: https://www.kaboa.com.uy\n    platform: shopify\n"
+        "    styles: [urbano]\n",
         encoding="utf-8",
     )
     return TestClient(create_app(DATABASE_URL, str(stores)))

@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
+from scraper.audience import classify
 from scraper.models import Product, StoreConfig
 
 PAGE_SIZE = 250
@@ -61,6 +62,7 @@ def parse_product(store: StoreConfig, raw: dict) -> Product:
         vendor=raw.get("vendor") or None,
         product_type=raw.get("product_type") or None,
         tags=_tags(raw.get("tags")),
+        audience=classify(store, raw),
         raw=raw,
     )
 
@@ -77,8 +79,18 @@ def _available_sizes(options: list[dict], available: list[dict]) -> list[str]:
         if SIZE_OPTION.search(str(option.get("name", ""))):
             key = f"option{index + 1}"
             in_stock = {v.get(key) for v in available}
-            return [value for value in option.get("values") or [] if value in in_stock]
+            sizes = [_size(value) for value in option.get("values") or [] if value in in_stock]
+            return list(dict.fromkeys(sizes))  # "XL" and "Xl" become one
     return []
+
+
+LETTER_SIZE = re.compile(r"\d?[xsml]{1,4}", re.IGNORECASE)
+
+
+def _size(value: object) -> str:
+    """Letter sizes in capitals (xl, Xl -> XL); everything else as the store wrote it."""
+    text = str(value).strip()
+    return text.upper() if LETTER_SIZE.fullmatch(text) else text
 
 
 def _tags(value: object) -> list[str]:

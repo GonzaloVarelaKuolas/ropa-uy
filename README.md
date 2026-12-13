@@ -42,7 +42,6 @@ flowchart LR
         DB --> W[Web app]
     end
     C -.->|products.json| ST1[Shopify stores]
-    C -.-> ST2[Ecwid / Tiendanube /<br/>WooCommerce stores]
     U[Users] --> W
 ```
 
@@ -51,7 +50,30 @@ flowchart LR
 - **Polite by design.** Rate-limited, follows `robots.txt`, and identifies
   itself with a contact URL.
 - **Nothing is deleted.** Products that leave a store are marked removed, and
-  only after a successful scrape.
+  only after a successful scrape. A store that suddenly returns zero products
+  counts as a failed run, so an outage never empties the catalog.
+
+## Stores
+
+| Store | Sells | Read as |
+|---|---|---|
+| [Kaboa](https://www.kaboa.com.uy) | Streetwear | unisex |
+| [Vernal](https://vernalclub.com) | Streetwear, artist prints | unisex |
+| [Duxon](https://duxon.uy) | Menswear, casual and street | men |
+| [Sativa Jeans](https://sativajeans.com) | Denim, urban | mixed, men's collection only |
+| [Malibu](https://malibuuruguay.com) | T-shirts and hoodies | mixed |
+| [Polonio](https://thepolonio.com.uy) | Clothing and swimwear | mixed |
+| [Sosi](https://sosi.com.uy) | Clothing and shoes | mixed |
+| [Columbia Uruguay](https://www.columbia.com.uy) | Outdoor | mixed |
+
+All eight run on Shopify. To add a store, add an entry to
+[`stores.yaml`](services/scraper/stores.yaml): the comments there explain each field.
+Not supported yet: Ecwid stores (like Maldito Ramón), which publish no product feed.
+
+**Categories** (Remeras, Buzos…) and **styles** (Urbano, Outdoor, Clásico,
+Playa, Deportivo, Estampado) are keyword patterns over the product's title,
+type and tags, in [`catalog.py`](services/web/web/catalog.py). A store can
+also declare styles for its whole catalog with `styles:` in `stores.yaml`.
 
 ## Roadmap
 
@@ -68,10 +90,10 @@ Each stage ends with a working site and adds new Kubernetes concepts.
 
 - [x] Stage 1 scraper design ([spec](docs/superpowers/specs/2026-11-07-scraper-design.md))
 - [x] Stage 1 implementation plan ([plan](docs/superpowers/plans/2026-11-08-stage1-scraper.md))
-- [x] Shopify scraper
+- [x] Shopify scraper, 8 stores, gender per product for mixed stores
 - [x] AKS manifests (PostgreSQL + CronJob)
 - [ ] AKS cluster and registry ([what to create](docs/infra.md))
-- [x] Web app 1.0 (catalog, search, filters, product and store pages)
+- [x] Web app 1.0 (catalog, search, categories, styles, filters, sale prices, price history, product and store pages)
 
 ## Repository layout
 
@@ -161,63 +183,54 @@ To change the store list later: re-run step 6 with `--dry-run=client -o yaml | k
 
 ## Database
 
-PostgreSQL 16. The scraper creates the two tables it needs (`products` and
-`scrape_runs`) by itself on every start. The full schema below adds indexes,
-price history and the tables later stages will use. It is safe to run more
-than once, and on a database that already has data.
+PostgreSQL 16. **The scraper creates and upgrades its tables by itself on every
+start**, from [`services/scraper/scraper/schema.sql`](services/scraper/scraper/schema.sql),
+so there's nothing to run by hand. Every statement can run again, and a database
+made by an older version is upgraded in place.
 
 | Table | What it stores | Status |
 |---|---|---|
-| `products` | One row per product per store: title, price, sizes, images, the store's raw data | In use |
+| `products` | One row per product per store: title, price, sizes, images, who it's for (`audience`), the store's raw data | In use |
 | `scrape_runs` | One row per store per scraper run: result, product count, error | In use |
-| `price_history` | Every price or stock change, recorded by a database trigger | Works once created; nothing reads it yet |
-| `stores` | The store list (today in `stores.yaml`) | Planned, stage 2 |
-| `styles`, `product_styles` | Style tags (urbano, punk…) per product | Planned, stage 3 |
+| `price_history` | Every price or stock change, written by a database trigger | In use: shown on product pages |
+| `stores` | The store list (today in `stores.yaml`) | Planned |
+| `styles`, `product_styles` | Styles set per product by hand or by a model | Planned (1.0 uses keywords instead) |
 | `outbound_clicks` | Clicks sent to each store, with no personal data | Planned |
 | `users`, `favorites`, `price_alerts` | Accounts, saved products and "tell me when it drops below X" | Planned |
 
-To apply it, copy the SQL into a file called `schema.sql` and run:
-
-```bash
-kubectl -n ropa-uy exec -i postgres-0 -- psql -U postgres < schema.sql     # on AKS
-psql "$DATABASE_URL" -f schema.sql                                          # anywhere else
-```
+**`audience`** is `men`, `women`, `unisex`, `kids` or `unknown`. Stores marked
+`men` or `unisex` in `stores.yaml` label everything that way; `mixed` stores
+are read product by product for words like "hombre" or "mujer"
+([`audience.py`](services/scraper/scraper/audience.py)). The website shows
+`men` and `unisex` only; the rest is kept for a possible women's version later.
 
 <details>
-<summary><strong>Full schema (SQL)</strong></summary>
+<summary><strong>In use: schema.sql (created by the scraper)</strong></summary>
 
 ```sql
--- ropa-uy database schema (PostgreSQL 16)
--- Safe to run more than once. Run as:
---   kubectl -n ropa-uy exec -i postgres-0 -- psql -U postgres < schema.sql
+-- Applied at every start. Safe to run any number of times.
 
-CREATE EXTENSION IF NOT EXISTS pg_trgm;   -- fast "contains" search on titles
-
--- ───────────────────────── In use today ─────────────────────────
-
--- One row per product per store. Written by the scraper, read by the website.
 CREATE TABLE IF NOT EXISTS products (
     id             bigserial PRIMARY KEY,
     store_slug     text          NOT NULL,
-    external_id    text          NOT NULL,           -- the store's own product id
+    external_id    text          NOT NULL,
     title          text          NOT NULL,
-    url            text          NOT NULL,           -- product page on the store
-    price          numeric(12,2),                    -- lowest price among variants in stock
+    url            text          NOT NULL,
+    price          numeric(12,2),
     currency       char(3)       NOT NULL,
-    sizes          text[]        NOT NULL DEFAULT '{}',   -- sizes in stock
+    sizes          text[]        NOT NULL DEFAULT '{}',
     in_stock       boolean       NOT NULL,
     image_urls     text[]        NOT NULL DEFAULT '{}',
     vendor         text,
     product_type   text,
-    tags           text[]        NOT NULL DEFAULT '{}',   -- the store's own tags
-    raw            jsonb         NOT NULL,           -- original payload, for reprocessing
+    tags           text[]        NOT NULL DEFAULT '{}',
+    raw            jsonb         NOT NULL,
     first_seen_at  timestamptz   NOT NULL,
     last_seen_at   timestamptz   NOT NULL,
-    removed_at     timestamptz,                      -- set when it disappears from the store
+    removed_at     timestamptz,
     UNIQUE (store_slug, external_id)
 );
 
--- One row per store per scraper run: did it work, and how many products it saw.
 CREATE TABLE IF NOT EXISTS scrape_runs (
     id             bigserial PRIMARY KEY,
     store_slug     text          NOT NULL,
@@ -228,25 +241,29 @@ CREATE TABLE IF NOT EXISTS scrape_runs (
     error          text
 );
 
+-- ---------------------------------------------------------------- added in 1.0
+-- Each step is written so it can run again, and so a database created by the
+-- first version is upgraded in place.
+
+-- Who the product is for: men | women | unisex | kids | unknown (scraper/audience.py).
+-- NULL means "scraped before this column existed"; the next run fills it.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS audience text;
+
 -- Indexes for the website's catalog queries.
 CREATE INDEX IF NOT EXISTS products_live_newest_idx ON products (first_seen_at DESC) WHERE removed_at IS NULL;
 CREATE INDEX IF NOT EXISTS products_live_price_idx  ON products (price)              WHERE removed_at IS NULL;
 CREATE INDEX IF NOT EXISTS products_store_idx       ON products (store_slug);
-CREATE INDEX IF NOT EXISTS products_title_trgm_idx  ON products USING gin (title gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS products_sizes_idx       ON products USING gin (sizes);
-CREATE INDEX IF NOT EXISTS products_tags_idx        ON products USING gin (tags);
 CREATE INDEX IF NOT EXISTS scrape_runs_store_idx    ON scrape_runs (store_slug, started_at DESC);
 
--- ───────────────── Price history (works as soon as it's created) ─────────────────
-
--- Every price or stock change of a product. Filled by the trigger below,
--- so the scraper needs no changes. Powers "lowest price in 30 days" and price alerts.
+-- Every price or stock change, written by the trigger below, so the scraper's
+-- code doesn't have to know about it. The product page shows it.
 CREATE TABLE IF NOT EXISTS price_history (
-    id           bigserial PRIMARY KEY,
+    id           bigserial     PRIMARY KEY,
     product_id   bigint        NOT NULL REFERENCES products (id) ON DELETE CASCADE,
     price        numeric(12,2),
     in_stock     boolean       NOT NULL,
-    recorded_at  timestamptz   NOT NULL DEFAULT now()
+    recorded_at  timestamptz   NOT NULL
 );
 CREATE INDEX IF NOT EXISTS price_history_product_idx ON price_history (product_id, recorded_at DESC);
 
@@ -262,11 +279,20 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-DROP TRIGGER IF EXISTS products_price_history ON products;
-CREATE TRIGGER products_price_history
+CREATE OR REPLACE TRIGGER products_price_history
     AFTER INSERT OR UPDATE OF price, in_stock ON products
     FOR EACH ROW EXECUTE FUNCTION record_price_change();
+```
 
+</details>
+
+<details>
+<summary><strong>Planned tables (not created yet)</strong></summary>
+
+Run these by hand only when a feature needs them
+(`psql "$DATABASE_URL" -f planned.sql`).
+
+```sql
 -- ───────────────── Planned (created now, used by later stages) ─────────────────
 
 -- Stores. Today they live in stores.yaml; this table replaces it when stores
@@ -285,7 +311,8 @@ CREATE TABLE IF NOT EXISTS stores (
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- Styles (urbano, punk, skater…) and which products have them (stage 3).
+-- Styles per product, set by hand or by a model (stage 3). In 1.0 styles are
+-- keywords matched at read time (services/web/web/catalog.py) instead.
 CREATE TABLE IF NOT EXISTS styles (
     slug  text PRIMARY KEY CHECK (slug ~ '^[a-z0-9][a-z0-9-]*$'),
     name  text NOT NULL

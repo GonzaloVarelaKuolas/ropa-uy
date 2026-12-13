@@ -173,3 +173,20 @@ def test_dedupes_products_across_collections():
 
 def test_reader_registered():
     assert READERS["shopify"] is shopify.fetch_products
+
+
+def test_audience_comes_from_the_store_and_the_product():
+    assert shopify.parse_product(STORE, raw()).audience == "unisex"
+    mixed = StoreConfig(slug="m", name="M", url="https://m.uy", platform="shopify", audience="mixed")
+    assert shopify.parse_product(mixed, raw(0, tags=["Ropa de Hombre"])).audience == "men"
+    assert shopify.parse_product(mixed, raw(0, tags=["Mujer"])).audience == "women"
+
+
+def test_letter_sizes_are_written_in_capitals():
+    product_raw = raw()
+    product_raw["options"][0]["values"] = ["s", "Xl", "2xl", "Talla única", "42"]
+    product_raw["variants"] = [
+        {"id": i, "option1": v, "option2": "Negro", "price": "100.00", "available": True}
+        for i, v in enumerate(["s", "Xl", "2xl", "Talla única", "42"])
+    ]
+    assert shopify.parse_product(STORE, product_raw).sizes == ["S", "XL", "2XL", "Talla única", "42"]

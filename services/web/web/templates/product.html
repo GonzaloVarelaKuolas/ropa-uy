@@ -39,6 +39,18 @@
     </div>
     {% endif %}
 
+    {% if history and history.points | length > 1 %}
+    <div class="history">
+      <h2>Historial de precio</h2>
+      {% if history.lowest_30d %}<p class="history-low">Más bajo en 30 días: <strong>{{ history.lowest_30d | price }}</strong></p>{% endif %}
+      <ol>
+        {% for h in history.points[-6:] | reverse %}
+        <li><time datetime="{{ h.recorded_at.isoformat() }}">{{ h.recorded_at.strftime('%d/%m') }}</time><span>{{ h.price | price }}</span>{% if not h.in_stock %}<small>sin stock</small>{% endif %}</li>
+        {% endfor %}
+      </ol>
+    </div>
+    {% endif %}
+
     {% if not p.removed %}
     <a class="btn btn-big" href="{{ p.url | outbound }}" target="_blank" rel="noopener">Ver en {{ store_name(p.store_slug) }} <span aria-hidden="true">↗</span></a>
     <p class="fineprint">Comprás directo en la tienda. Precio y stock revisados {{ p.last_seen_at | time_ago }}; confirmalos allá.</p>

@@ -75,8 +75,6 @@ def _parse_store(entry: object, platforms: set[str]) -> StoreConfig:
         raise ConfigError(f"store {slug} audience must be one of {AUDIENCES}, got: {audience}")
 
     collections = tuple(str(c) for c in (entry.get("collections") or ()))
-    if audience == "mixed" and not collections:
-        raise ConfigError(f"store {slug} is 'mixed' so it needs collections to scrape")
 
     return StoreConfig(
         slug=slug,

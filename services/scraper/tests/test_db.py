@@ -173,3 +173,40 @@ def test_db_sink_failure_rolls_back_and_records(conn):
     assert row[4] is None
     last = conn.execute("SELECT status, error FROM scrape_runs ORDER BY id DESC LIMIT 1").fetchone()
     assert last == ("failed", "page 2 timed out")
+
+
+def test_audience_is_stored_and_updated(conn):
+    from scraper import db
+
+    db.upsert_products(conn, [product("A", audience="unknown")], T0)
+    db.upsert_products(conn, [product("A", audience="men")], T1)
+    assert conn.execute("SELECT audience FROM products").fetchone()[0] == "men"
+
+
+def test_price_history_records_changes_only(conn):
+    from scraper import db
+
+    db.upsert_products(conn, [product("A", price="1490.00")], T0)
+    db.upsert_products(conn, [product("A", price="1490.00")], T1)                 # same price: no row
+    db.upsert_products(conn, [product("A", price="990.00")], T1 + timedelta(hours=6))
+    db.upsert_products(conn, [product("A", price="990.00", in_stock=False)], T1 + timedelta(hours=12))
+    history = conn.execute(
+        "SELECT price, in_stock, recorded_at FROM price_history ORDER BY recorded_at"
+    ).fetchall()
+    assert [(h[0], h[1]) for h in history] == [
+        (Decimal("1490.00"), True), (Decimal("990.00"), True), (Decimal("990.00"), False),
+    ]
+    assert history[0][2] == T0
+
+
+def test_schema_upgrades_an_old_database(conn):
+    """A database made by the first version (no audience column, no history) is upgraded in place."""
+    from scraper import db
+
+    conn.execute("DROP TABLE IF EXISTS price_history")
+    conn.execute("ALTER TABLE products DROP COLUMN IF EXISTS audience")
+    conn.commit()
+    db.apply_schema(conn)
+    db.upsert_products(conn, [product("A", audience="men")], T0)
+    assert conn.execute("SELECT audience FROM products").fetchone()[0] == "men"
+    assert conn.execute("SELECT count(*) FROM price_history").fetchone()[0] == 1

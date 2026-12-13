@@ -14,10 +14,10 @@ SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 UPSERT = """
 INSERT INTO products (
     store_slug, external_id, title, url, price, currency, sizes, in_stock,
-    image_urls, vendor, product_type, tags, raw, first_seen_at, last_seen_at, removed_at
+    image_urls, vendor, product_type, tags, audience, raw, first_seen_at, last_seen_at, removed_at
 ) VALUES (
     %(store_slug)s, %(external_id)s, %(title)s, %(url)s, %(price)s, %(currency)s, %(sizes)s,
-    %(in_stock)s, %(image_urls)s, %(vendor)s, %(product_type)s, %(tags)s, %(raw)s,
+    %(in_stock)s, %(image_urls)s, %(vendor)s, %(product_type)s, %(tags)s, %(audience)s, %(raw)s,
     %(seen_at)s, %(seen_at)s, NULL
 )
 ON CONFLICT (store_slug, external_id) DO UPDATE SET
@@ -31,6 +31,7 @@ ON CONFLICT (store_slug, external_id) DO UPDATE SET
     vendor = EXCLUDED.vendor,
     product_type = EXCLUDED.product_type,
     tags = EXCLUDED.tags,
+    audience = EXCLUDED.audience,
     raw = EXCLUDED.raw,
     last_seen_at = EXCLUDED.last_seen_at,
     removed_at = NULL
@@ -69,6 +70,7 @@ def upsert_products(conn: psycopg.Connection, products: Iterable[Product], seen_
             "vendor": p.vendor,
             "product_type": p.product_type,
             "tags": p.tags,
+            "audience": p.audience,
             "raw": Jsonb(p.raw),
             "seen_at": seen_at,
         }
